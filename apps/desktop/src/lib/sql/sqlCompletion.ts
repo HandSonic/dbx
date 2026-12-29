@@ -2028,6 +2028,7 @@ export interface SqlCompletionContext {
   tableAliasAfterCursor?: boolean;
   suppressSqlServerTableAliasCompletion?: boolean;
   showCreateTableTarget?: "table" | "complete";
+  showMetadataTarget?: boolean;
   openingParenAfterCursor: boolean;
   followingKeyword?: string;
   contextKind: SqlCompletionContextKind;
@@ -2565,7 +2566,9 @@ export function sqlWhitespaceCompletionContext(sql: string, cursor: number, opti
   const window = whitespaceWindow ?? resolveSqlStatementWindow(sql, safeCursor - 1, options.editorState, dialectId, options.parameterOptions);
   const windowSql = sql.slice(window.from, window.to);
   const statementPrefix = sql.slice(window.from, safeCursor);
-  if (showCreateTableTarget(statementPrefix, statementPrefix.length, options) === "table") return "show-create-table";
+  const showTarget = showTableTarget(statementPrefix, statementPrefix.length, options);
+  if (showTarget === "table") return "show-create-table";
+  if (showTarget === "metadata-table") return "from";
   const tokens = tokenizeSqlSemantic(windowSql, dialectId, {
     mysqlDashCommentRequiresWhitespace: !!options.databaseType && MYSQL_DASH_COMMENT_DIALECTS.has(options.databaseType),
     // Backslash escaping is a database-type trait, not a dialect-id one (Doris/StarRocks/ClickHouse do not resolve to "mysql");
@@ -3729,7 +3732,9 @@ export function getSqlCompletionContext(sql: string, cursor: number, options: Sq
   const qualifierParts = trailingIdentifier?.qualifierParts;
   const bareStart = trailingIdentifier?.start ?? beforeCursor.length;
   const beforeToken = beforeCursor.slice(0, Math.max(0, bareStart)).trimEnd();
-  const showCreateTarget = showCreateTableTarget(beforeCursor, bareStart, options);
+  const showTarget = showTableTarget(beforeCursor, bareStart, options);
+  const showCreateTarget = showTarget === "table" || showTarget === "complete" ? showTarget : undefined;
+  const showMetadataTarget = showTarget === "metadata-table" || showTarget === "metadata-tail";
   let lastWordStart = beforeToken.length;
   while (lastWordStart > 0 && /[\w$]/.test(beforeToken[lastWordStart - 1] ?? "")) {
     lastWordStart -= 1;
@@ -3793,9 +3798,9 @@ export function getSqlCompletionContext(sql: string, cursor: number, options: Sq
   // tokenizeSqlSemantic pass, so the duplicate work is worth avoiding.
   const inTableListContext = isInTableListContext(beforeToken, options.databaseType, options.parameterOptions);
   const applyTableTrigger = isApplyOperatorTrigger(lastWord, beforeToken, options.databaseType, options.parameterOptions);
-  const showCreateTableSlot = showCreateTarget === "table";
-  const afterTableTrigger = showCreateTableSlot || isTableTriggerKeyword(lastWord, options) || isAfterDropTableIfExists(beforeToken, options.databaseType, options.parameterOptions) || applyTableTrigger || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext;
-  const exclusiveTableSuggestions = showCreateTableSlot || EXCLUSIVE_TABLE_TRIGGER_KEYWORDS.has(lastWord) || applyTableTrigger || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext;
+  const showTableSlot = showTarget === "table" || showTarget === "metadata-table";
+  const afterTableTrigger = showTableSlot || isTableTriggerKeyword(lastWord, options) || isAfterDropTableIfExists(beforeToken, options.databaseType, options.parameterOptions) || applyTableTrigger || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext;
+  const exclusiveTableSuggestions = showTableSlot || EXCLUSIVE_TABLE_TRIGGER_KEYWORDS.has(lastWord) || applyTableTrigger || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext;
   const scopedReferences = exclusiveTableSuggestions ? undefined : scopedQueryCompletionReferences(fullStatement, cursorInStatement, referencedTables, cteDefs, options);
   if (scopedReferences) referencedTables = scopedReferences;
   const statementKind = detectStatementKind(beforeCursor || fullStatement);
@@ -3803,7 +3808,7 @@ export function getSqlCompletionContext(sql: string, cursor: number, options: Sq
     referencedTables = normalizeUpdateReferencedTables(referencedTables, resolveSqlDialectId(options) === "sqlserver");
   }
   const tableAliasAfterCursor = hasTableAliasAfterCursor(sql, cursor);
-  const autoAliasTableCompletions = (lastWord === "from" || lastWord === "join" || lastWord === "straight_join" || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext) && !tableAliasAfterCursor;
+  const autoAliasTableCompletions = (lastWord === "from" || lastWord === "join" || lastWord === "straight_join" || (JOIN_MODIFIERS.has(lastWord) && isFollowedByJoin(beforeToken)) || inTableListContext) && !tableAliasAfterCursor && !showMetadataTarget;
   const sqlServerExecName = options.databaseType === "sqlserver" && /(?:^|[\s;)]|\*\/)exec(?:ute)?(?:\s+@[\p{ID_Start}_#][\p{ID_Continue}#$@]*\s*=)?$/iu.test(beforeToken);
   const exclusiveColumnSuggestions = !!qualifier && !exclusiveTableSuggestions && !insertInfo && !sqlServerExecName;
   const activePrefixIsCte = cteDefs.some((cte) => normalizeIdentifierPart(cte.name) === normalizeIdentifierPart(prefix));
@@ -3908,6 +3913,7 @@ export function getSqlCompletionContext(sql: string, cursor: number, options: Sq
     tableAliasAfterCursor,
     ...(suppressSqlServerTableAliasCompletion ? { suppressSqlServerTableAliasCompletion } : {}),
     ...(showCreateTarget ? { showCreateTableTarget: showCreateTarget } : {}),
+    ...(showMetadataTarget ? { showMetadataTarget: true } : {}),
     openingParenAfterCursor: /^\s*\(/.test(sql.slice(cursor)),
     followingKeyword: getFollowingKeywordAfterCursor(sql, cursor, statementSpan.end),
     contextKind,
@@ -4790,11 +4796,14 @@ function preferredKeywordsForCompletion(
 
 const DROP_TABLE_NAME_SLOT_PATTERN = /^\s*drop\s+(?:temporary\s+)?table\s+if\s+exists$/i;
 
-function showCreateTableTarget(sql: string, nameStart: number, options: SqlSemanticBuildOptions): SqlCompletionContext["showCreateTableTarget"] {
+function showTableTarget(sql: string, nameStart: number, options: SqlSemanticBuildOptions): "table" | "complete" | "metadata-table" | "metadata-tail" | undefined {
   if (!/\bshow\b/i.test(sql)) return undefined;
   const dialect = resolveSqlDialectId(options);
   if (dialect !== "mysql" && dialect !== "doris") return undefined;
   const beforeName = maskSqlLiteralsAndComments(sql.slice(0, nameStart), options.databaseType, options.parameterOptions);
+  // SHOW uses FROM/IN for metadata names, not for aliasable row sources.
+  const metadata = /^\s*show\s+(?:extended\s+)?(?:full\s+)?(?:columns|fields|indexes|index|keys)\s+(?:from|in)\s+/i.exec(beforeName);
+  if (metadata && !/\swhere\b/i.test(beforeName)) return metadata[0].length === beforeName.length ? "metadata-table" : "metadata-tail";
   if (/^\s*show\s+create\s+table\s+$/i.test(beforeName)) return "table";
   if (/^\s*show\s+create\s+table(?:\s|$)/i.test(beforeName)) return "complete";
   return undefined;
@@ -7587,7 +7596,7 @@ function buildReferencedAliasItems(context: SqlCompletionContext, t?: SqlComplet
 }
 
 function buildAliasItems(context: SqlCompletionContext, matchMode: SqlCompletionMatchMode = "fuzzy"): SqlCompletionItem[] {
-  if (context.qualifier) return [];
+  if (context.qualifier || context.showMetadataTarget) return [];
   const inTableCompletion = context.suggestTables || context.exclusiveTableSuggestions;
   const items: SqlCompletionItem[] = [];
   const existingAliases = new Set(context.referencedTables.map((ref) => ref.alias?.toLowerCase()).filter((alias): alias is string => !!alias));

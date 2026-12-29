@@ -73,6 +73,35 @@ function completeAtMarker(
   return { items, analysis, sql, cursor, columnsByTable };
 }
 
+describe.each([false, true])("MySQL SHOW table completion (semantic %s)", (semantic) => {
+  const options = { semantic, databaseType: "mysql" as const };
+
+  it.each([
+    "SHOW COLUMNS FROM us|",
+    "SHOW COLUMNS FROM |",
+    "SHOW COLUMNS FROM user_detail|",
+    "SHOW FIELDS IN |",
+    "SHOW EXTENDED FULL COLUMNS FROM us| WHERE Field = 'id'",
+    "SELECT 1; /* info */ show full fields from `app`.us|",
+    "SHOW INDEX FROM us|",
+    "show indexes from /* table */ us|",
+    "SHOW EXTENDED KEYS IN us|",
+  ])("inserts only the table name in %s", (sql) => {
+    const { items } = completeAtMarker(sql, options);
+    expect(items.find((item) => item.label === "user_detail" && item.type === "table")?.apply).toBe("user_detail");
+  });
+
+  it("does not offer an alias snippet after a SHOW target", () => {
+    const { items } = completeAtMarker("SHOW COLUMNS FROM user_detail |", options);
+    expect(items.some((item) => item.detail === "alias for user_detail")).toBe(false);
+  });
+
+  it("still generates aliases in a following SELECT", () => {
+    const { items } = completeAtMarker("SHOW COLUMNS FROM orders; SELECT * FROM us|", options);
+    expect(items.find((item) => item.label === "user_detail" && item.type === "table")?.apply).toBe("user_detail ud");
+  });
+});
+
 describe("SQL completion auto-alias column prefixes (#16222)", () => {
   it.each([
     ["SELECT first column", "SELECT u|\nFROM user_detail t\nWHERE user_id = 610106680;", "t.user_id", "user_id"],
