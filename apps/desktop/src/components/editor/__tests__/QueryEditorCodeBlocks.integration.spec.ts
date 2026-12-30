@@ -2,6 +2,7 @@
 
 import { undo } from "@codemirror/commands";
 import { foldEffect, foldedRanges } from "@codemirror/language";
+import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -126,6 +127,30 @@ async function openContextMenuAndClick(hostEl: HTMLElement, rightClickPos: numbe
 }
 
 describe("QueryEditor SQL code blocks", () => {
+  it("selects the entire long last line from its line number without scrolling to the selection head", async () => {
+    const sql = "SELECT 1;\nSELECT '" + "x".repeat(9000) + "';";
+    const { view, onExecute } = await mountCodeBlockEditor(sql);
+    const line = view.state.doc.line(2);
+    const scrollRequests: boolean[] = [];
+    view.dispatch({
+      effects: StateEffect.appendConfig.of(
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) if (tr.isUserEvent("select.pointer")) scrollRequests.push(tr.scrollIntoView);
+        }),
+      ),
+    });
+
+    // happy-dom has no line geometry. Map the gutter click to the final line.
+    vi.spyOn(view, "lineBlockAtHeight").mockReturnValue(view.lineBlockAt(line.from));
+    const numbers = view.dom.querySelector(".cm-lineNumbers")!;
+    numbers.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+
+    expect(view.state.selection.main).toMatchObject({ anchor: line.from, head: line.to });
+    expect(scrollRequests).toEqual([false]);
+    expect(view.hasFocus).toBe(true);
+    expect(onExecute).not.toHaveBeenCalled();
+  });
+
   it("wraps selected statements via context menu, shows both block and inner statement gutter buttons, and undoes cleanly", async () => {
     const initial = ["SET @keyword = '123';", "SET @keyword = TRIM(@keyword);", "SET @is_numeric = 1;"].join("\n");
     const { host: hostEl, view } = await mountCodeBlockEditor(initial, { layout: "grouped" });

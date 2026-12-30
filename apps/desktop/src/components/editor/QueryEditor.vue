@@ -1662,7 +1662,6 @@ function selectSqlLineFromGutter(currentView: EditorViewType, line: { from: numb
   event.preventDefault();
   currentView.dispatch({
     selection: { anchor: line.from, head: line.to },
-    scrollIntoView: true,
     userEvent: "select.pointer",
   });
   currentView.focus();
