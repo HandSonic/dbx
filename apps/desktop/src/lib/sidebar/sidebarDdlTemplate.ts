@@ -1,7 +1,8 @@
 import { joinExportedDdls } from "@/lib/export/ddlExport";
-import { applyDdlDatabaseQualifier, omitDdlIdentifierQuotes } from "@/lib/sql/ddlDisplay";
+import { alignDdlColumnDefinitions, applyDdlDatabaseQualifier, expandShortTableBody, omitDdlIdentifierQuotes, uppercaseDdlColumnTypes } from "@/lib/sql/ddlDisplay";
 import { applyDdlTextPreferences } from "@/lib/sql/ddlPreferences";
 import type { SqlFormatDialect } from "@/lib/sql/sqlFormatter";
+import type { SqlFormatterSettings } from "@/lib/sql/sqlFormatterConfig";
 import type { DatabaseType } from "@/types/database";
 
 interface SidebarDdlExecutionTarget {
@@ -30,10 +31,13 @@ export function formatSidebarDdlTemplateForDisplay(
   includeDatabaseName: boolean,
   database: string | undefined,
   quoteIdentifiers: boolean,
-  textPreferences: { includeDdlStorage: boolean; compactDdlSql: boolean },
+  textPreferences: { includeDdlStorage: boolean; compactDdlSql: boolean; sqlFormatter?: Partial<SqlFormatterSettings> },
   catalog?: string,
   quoteFoldingDialect: SqlFormatDialect = dialect,
 ): string {
   const unqualified = applyDdlDatabaseQualifier(sql, dialect, databaseType, includeDatabaseName, database, catalog);
-  return applyDdlTextPreferences(quoteIdentifiers ? unqualified : omitDdlIdentifierQuotes(unqualified, quoteFoldingDialect), databaseType, textPreferences);
+  const quoted = quoteIdentifiers ? unqualified : omitDdlIdentifierQuotes(unqualified, quoteFoldingDialect);
+  const expanded = databaseType === "starrocks" || textPreferences.compactDdlSql ? quoted : expandShortTableBody(quoted, dialect, textPreferences.sqlFormatter);
+  const aligned = expanded === quoted ? quoted : alignDdlColumnDefinitions(uppercaseDdlColumnTypes(expanded, dialect), dialect);
+  return applyDdlTextPreferences(aligned, databaseType, textPreferences);
 }

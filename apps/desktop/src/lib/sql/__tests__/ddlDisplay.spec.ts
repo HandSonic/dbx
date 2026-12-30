@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import editorSource from "@/components/structure/TableStructureEditor.vue?raw";
-import { applyDdlDatabaseQualifier, applyDdlDisplayPreferences, ddlFormatDialectFor, ddlQuoteFoldingDialectFor, formatGeneratedDdlIdentifierQuotes, omitDdlIdentifierQuotes } from "@/lib/sql/ddlDisplay";
+import { applyDdlDatabaseQualifier, applyDdlDisplayPreferences, ddlFormatDialectFor, ddlQuoteFoldingDialectFor, formatDdlForDisplay, formatGeneratedDdlIdentifierQuotes, omitDdlIdentifierQuotes } from "@/lib/sql/ddlDisplay";
 
 describe("applyDdlDatabaseQualifier", () => {
   it("keeps Kingbase DDL targets qualified in both editable display and apply paths (#15579)", () => {
@@ -258,5 +258,23 @@ describe("ddlQuoteFoldingDialectFor (#17260)", () => {
         quoteFoldingDialect: pgResolved,
       }),
     ).toContain('CREATE TABLE "T_USER" ("ID" integer);');
+  });
+});
+
+describe("short table DDL display (#18310)", () => {
+  it.each(["mysql", "postgres", "oracle", "dameng", "sqlserver"] as const)("aligns the first column in %s and preserves nested commas", async (dialect) => {
+    const options = { dialect, includeDatabaseName: true, quoteIdentifiers: true };
+    const ddl = "CREATE TABLE t (x decimal(8, 2), label varchar(10) DEFAULT 'a,b', PRIMARY KEY (x, label));";
+    const result = await formatDdlForDisplay(ddl, options);
+    expect(result).toMatch(/\(\n  x {6}DECIMAL\s*\(8,\s*2\),\n  label {2}VARCHAR\s*\(10\) DEFAULT 'a,b',\n  PRIMARY KEY\s*\(x,\s*label\)\n\)/i);
+    expect(await formatDdlForDisplay(result, options)).toBe(result);
+  });
+
+  it("respects indentation, single definitions and compact output", async () => {
+    const options = { dialect: "mysql", includeDatabaseName: true, quoteIdentifiers: true } as const;
+    const ddl = "CREATE TABLE t (x int, y int);";
+    expect(await formatDdlForDisplay(ddl, options, { useTabs: true })).toContain("(\n\tx  INT,\n\ty  INT\n)");
+    expect(await formatDdlForDisplay("CREATE TABLE t (x int);", options)).not.toContain("\n");
+    expect(await formatDdlForDisplay(ddl, { ...options, compactDdlSql: true })).not.toContain("\n");
   });
 });

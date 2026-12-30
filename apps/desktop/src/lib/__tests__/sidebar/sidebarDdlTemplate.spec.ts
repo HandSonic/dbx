@@ -70,7 +70,8 @@ describe("sidebar DDL template", () => {
   });
 
   it("keeps Oracle blank lines and storage clauses when the preferences are off", () => {
-    expect(formatSidebarDdlTemplateForDisplay(ORACLE_COMMENTED_TABLE_DDL, "oracle", "oracle", true, undefined, true, KEEP_DDL_TEXT)).toBe(ORACLE_COMMENTED_TABLE_DDL);
+    const formatted = formatSidebarDdlTemplateForDisplay(ORACLE_COMMENTED_TABLE_DDL, "oracle", "oracle", true, undefined, true, KEEP_DDL_TEXT);
+    expect(formatted).toBe(ORACLE_COMMENTED_TABLE_DDL.replace('("ID" NUMBER(10, 0), "NOTE" VARCHAR2(100))', '(\n  "ID"    NUMBER(10, 0),\n  "NOTE"  VARCHAR2(100)\n)'));
   });
 
   it("strips optional quotes using the Kingbase Oracle-mode folding dialect (#17260)", () => {

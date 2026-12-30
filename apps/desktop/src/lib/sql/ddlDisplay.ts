@@ -2,7 +2,7 @@ import { requiresClickhouseIdentifierQuote, requiresDamengIdentifierQuote, requi
 import { tokenIsIdentifier, tokenizeSqlSemantic, unquoteSqlSemanticIdentifier } from "@/lib/sql/semantic/tokens";
 import type { SqlSemanticToken } from "@/lib/sql/semantic/types";
 import { formatSqlForDisplay, sqlFormatDialectForDbType, type SqlFormatDialect } from "@/lib/sql/sqlFormatter";
-import { DEFAULT_SQL_FORMATTER_SETTINGS, type SqlFormatterSettings } from "@/lib/sql/sqlFormatterConfig";
+import { DEFAULT_SQL_FORMATTER_SETTINGS, normalizeSqlFormatterSettings, type SqlFormatterSettings } from "@/lib/sql/sqlFormatterConfig";
 import { applyDdlStoragePreference } from "@/lib/sql/ddlStorage";
 import { applyDdlSchemaQualifier, applyDdlSpans, collectDdlQualifierRemoval, ddlStatementNameTargets, supportsDdlSchemaPreference, type DdlSpan } from "@/lib/sql/ddlSchema";
 import { applyDdlTextPreferences, type DdlSchemaQualifierContext } from "@/lib/sql/ddlPreferences";
@@ -372,9 +372,30 @@ function alignColumnAttribute(lines: string[], columns: DdlColumnAlignment[], at
   });
 }
 
-// Oracle 返回的首列可能紧跟左括号，且后面带有独立索引和注释。预览只调整列名两侧的空白，保留原始语句
-export function applyTableDdlPreviewPreferences(ddl: string, databaseType: DatabaseType | undefined, preferences: DdlTextPreferences, schemaContext?: DdlSchemaQualifierContext): string {
+/**
+ * DBMS_METADATA can leave a bare NOCOMPRESS after removing segment attributes.
+ * Restrict this extra display cleanup to a sole option on a heap table. The
+ * storage transform used by migration scripts and editable DDL stays intact.
+ */
+export function applyDdlViewerTextPreferences(ddl: string, databaseType: DatabaseType | undefined, preferences: Parameters<typeof applyDdlTextPreferences>[2], schemaContext?: DdlSchemaQualifierContext): string {
   const sql = applyDdlTextPreferences(ddl, databaseType, preferences, schemaContext);
+  if (databaseType !== "oracle" || preferences.includeDdlStorage !== false || !/\bnocompress\b/i.test(sql)) return sql;
+  const tokens = tokenizeSqlSemantic(sql, "oracle");
+  if (tokens.some((token) => token.closed === false)) return sql;
+  const body = findCreateTableBody(tokens);
+  if (!body) return sql;
+  const closing = tokens.findIndex((token) => token.span.start === body.end);
+  const option = tokens[closing + 1];
+  if (closing < 0 || option?.kind !== "word" || option.normalized !== "nocompress") return sql;
+  const next = tokens[closing + 2];
+  if (next && next.text !== ";") return sql;
+  return sql.slice(0, tokens[closing]!.span.end) + sql.slice(option.span.end);
+}
+
+// Oracle 返回的首列可能紧跟左括号，且后面带有独立索引和注释。预览只调整列名两侧的空白，保留原始语句
+export function applyTableDdlPreviewPreferences(ddl: string, databaseType: DatabaseType | undefined, preferences: DdlTextPreferences, schemaContext?: DdlSchemaQualifierContext, purpose: "display" | "export" = "display"): string {
+  const apply = purpose === "display" ? applyDdlViewerTextPreferences : applyDdlTextPreferences;
+  const sql = apply(ddl, databaseType, preferences, schemaContext);
   if (preferences.compactDdlSql || (databaseType !== "oracle" && databaseType !== "oceanbase-oracle")) return sql;
 
   const tokens = tokenizeSqlSemantic(sql, "oracle");
@@ -487,6 +508,37 @@ export function applyDdlDisplayPreferences(sql: string, options: DdlDisplayForma
   return options.compactDdlSql ? compactDdlSql(filtered, options.databaseType) : filtered;
 }
 
+// The generic formatter may fit a short list next to CREATE TABLE, leaving
+// the first column outside the line-based casing and alignment passes.
+export function expandShortTableBody(sql: string, dialect: SqlFormatDialect, formatter: Partial<SqlFormatterSettings> = DEFAULT_SQL_FORMATTER_SETTINGS): string {
+  if (!/^\s*create\b/i.test(sql)) return sql;
+  const tokens = tokenizeSqlSemantic(sql, dialect, { mysqlBackslashEscape: dialect === "mysql" });
+  const body = findCreateTableBody(tokens);
+  if (!body || /^[ \t]*\r?\n/.test(sql.slice(body.start))) return sql;
+
+  const definitions: string[] = [];
+  let start = body.start;
+  for (const token of tokens) {
+    if (token.span.start < body.start) continue;
+    if (token.span.start >= body.end) break;
+    // Keep comment attachment and incomplete DDL exactly as formatted.
+    if (token.kind === "comment" || token.closed === false) return sql;
+    if (token.depth !== 1 || token.text !== ",") continue;
+    definitions.push(sql.slice(start, token.span.start).trim());
+    start = token.span.end;
+  }
+  if (!definitions.length) return sql;
+  definitions.push(sql.slice(start, body.end).trim());
+  if (definitions.some((definition) => !definition)) return sql;
+
+  const settings = normalizeSqlFormatterSettings(formatter);
+  if (settings.commaPosition !== "after") return sql;
+  const indent = settings.useTabs ? "\t" : " ".repeat(settings.tabWidth);
+  const newline = sql.includes("\r\n") ? "\r\n" : "\n";
+  const prefix = newline + indent;
+  return sql.slice(0, body.start) + prefix + definitions.join("," + prefix) + newline + sql.slice(body.end);
+}
+
 /**
  * Canonical read-only DDL display pipeline shared by the DDL dialog, DDL viewer
  * tabs, and the structure editor's DDL tab: format the statement, apply the
@@ -495,5 +547,6 @@ export function applyDdlDisplayPreferences(sql: string, options: DdlDisplayForma
  */
 export async function formatDdlForDisplay(ddl: string, options: DdlDisplayFormatOptions, formatter: Partial<SqlFormatterSettings> = DEFAULT_SQL_FORMATTER_SETTINGS): Promise<string> {
   const formatted = options.databaseType === "starrocks" ? await formatStarRocksViewForDisplay(ddl, formatter) : await formatSqlForDisplay(ddl, options.dialect, formatter);
-  return applyDdlDisplayPreferences(formatted, options);
+  const expanded = options.databaseType === "starrocks" || options.compactDdlSql ? formatted : expandShortTableBody(formatted, options.dialect, formatter);
+  return applyDdlDisplayPreferences(expanded, options);
 }

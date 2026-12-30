@@ -246,9 +246,9 @@ import { formatElapsedSeconds } from "@/lib/common/elapsedTime";
 import { formatQueryDuration } from "@/lib/format/duration";
 import { copyToClipboard } from "@/lib/common/clipboard";
 import DdlStorageToggle from "@/components/objects/DdlStorageToggle.vue";
-import { applyDdlTextPreferences } from "@/lib/sql/ddlPreferences";
 import { supportsDdlSchemaPreference } from "@/lib/sql/ddlSchema";
 import { supportsDdlStoragePreference } from "@/lib/sql/ddlStorage";
+import { applyDdlViewerTextPreferences } from "@/lib/sql/ddlDisplay";
 import { ddlTextPreferencesFrom, resolveInitialDdlDisplayMode, type DdlDisplayMode, type DdlTextPreferences } from "@/lib/sql/ddlTextPreferences";
 import { analyzeEditableQuery } from "@/lib/sql/sqlAnalysis";
 import { loadQueryResultTransferSourceDdl } from "@/components/transfer/queryResultTransferSource";
@@ -2004,7 +2004,7 @@ watch(
         ddlRefreshGeneration++;
         ddlRefreshInProgress.value = false;
       }
-      const displayed = applyDdlTextPreferences(viewer.displaySource, databaseType, preferences, {
+      const displayed = applyDdlViewerTextPreferences(viewer.displaySource, databaseType, preferences, {
         dialect: viewer.formatDialect ?? sqlFormatDialectForDbType(databaseType),
         schema: viewer.explicitOwner,
         quoteIdentifiers: settingsStore.editorSettings.generateSqlQuoteIdentifiers,
