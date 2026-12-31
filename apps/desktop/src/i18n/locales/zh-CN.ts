@@ -12598,6 +12598,7 @@ export default withEnglishFallback({
     performanceSection: "性能",
     shortcutExecuteSql: "执行 SQL",
     shortcutExecuteAllSql: "执行全部 SQL",
+    parallelSelectionHint: "选中 2 至 4 条独立查询时并行执行，其他情况按顺序执行。",
     shortcutExecuteSqlInNewResultTab: "在新结果标签页中执行 SQL",
     shortcutFind: "查找",
     shortcutGotoLine: "跳转到行",

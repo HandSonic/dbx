@@ -9584,6 +9584,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Sekme başlığı (SQL dosya adı)",
     performanceSection: "Başarım",
     shortcutExecuteSql: "SQL'i çalıştır",
+    parallelSelectionHint: "Paralel çalıştırmak için 2 ila 4 bağımsız sorgu seçin. Diğer gruplar sırayla çalışır.",
     shortcutExecuteSqlInNewResultTab: "SQL'i yeni sonuç sekmesinde çalıştır",
     shortcutFind: "Bul",
     shortcutGotoLine: "Satıra git",

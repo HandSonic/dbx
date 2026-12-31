@@ -10863,6 +10863,7 @@ export default withEnglishFallback({
     csvNullModeEmpty: "Puste",
     performanceSection: "Wydajność",
     shortcutExecuteSql: "Wykonaj SQL",
+    parallelSelectionHint: "Wybierz od 2 do 4 niezależnych zapytań, aby uruchomić je równolegle. Inne partie są wykonywane kolejno.",
     shortcutExecuteSqlInNewResultTab: "Wykonaj SQL w nowej karcie wyniku",
     shortcutFind: "Znajdź",
     shortcutGotoLine: "Przejdź do linii",

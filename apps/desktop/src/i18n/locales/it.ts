@@ -11033,6 +11033,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Titolo della scheda (file SQL)",
     performanceSection: "Prestazioni",
     shortcutExecuteSql: "Esegui SQL",
+    parallelSelectionHint: "Seleziona da 2 a 4 query indipendenti per eseguirle in parallelo. Gli altri gruppi vengono eseguiti in sequenza.",
     shortcutExecuteSqlInNewResultTab: "Esegui SQL in una nuova scheda dei risultati",
     shortcutFind: "Trova",
     shortcutGotoLine: "Vai alla riga",

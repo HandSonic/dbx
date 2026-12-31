@@ -770,7 +770,10 @@ defineExpose({
             <SquarePlay class="h-3.5 w-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{{ executeInNewResultTabTooltip }}</TooltipContent>
+        <TooltipContent>
+          {{ executeInNewResultTabTooltip }}
+          <p v-if="activeConnection?.db_type === 'mysql' || activeConnection?.db_type === 'oracle'">{{ t("settings.parallelSelectionHint") }}</p>
+        </TooltipContent>
       </Tooltip>
       <Tooltip v-if="showPreviewButton">
         <TooltipTrigger as-child>

@@ -12689,6 +12689,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Заголовок вкладки (файл SQL)",
     performanceSection: "Производительность",
     shortcutExecuteSql: "Выполнить SQL",
+    parallelSelectionHint: "Выберите от 2 до 4 независимых запросов для параллельного запуска. Остальные пакеты выполняются последовательно.",
     shortcutExecuteSqlInNewResultTab: "Выполнить SQL в новой вкладке результатов",
     shortcutFind: "Найти",
     shortcutGotoLine: "Перейти к строке",

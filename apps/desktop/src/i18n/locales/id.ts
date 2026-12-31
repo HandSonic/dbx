@@ -10485,6 +10485,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Judul tab kueri (nama file SQL)",
     performanceSection: "Performa",
     shortcutExecuteSql: "Eksekusi SQL",
+    parallelSelectionHint: "Pilih 2 hingga 4 kueri independen untuk dijalankan secara paralel. Kumpulan lain dijalankan berurutan.",
     shortcutExecuteSqlInNewResultTab: "Eksekusi SQL di tab hasil baru",
     shortcutFind: "Cari",
     shortcutGotoLine: "Ke Baris",

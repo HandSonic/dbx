@@ -1,3 +1,4 @@
+import { runParallelSelection } from "@/lib/sql/parallelSelection";
 import { shouldReportOracleCompilationErrors } from "@/lib/query/oracleCompilationErrors";
 import { getCurrentScope, onScopeDispose, ref, watch, type Ref, type ComputedRef } from "vue";
 import { useI18n } from "vue-i18n";
@@ -47,6 +48,7 @@ import { isObjectDependencySection } from "@/lib/database/objectDependencyDetail
 const DANGER_RE = /^\s*(DROP|DELETE|TRUNCATE|ALTER|UPDATE|MERGE|REPLACE)\b/i;
 
 interface SqlExecutionOptions {
+  onPrimaryReadStarted?: () => void;
   openInNewResultTab?: boolean;
   editorViewportRequestId?: number;
   syntaxDialect?: SqlExecutionSnapshot["syntaxDialect"];
@@ -808,7 +810,31 @@ export function useSqlExecution(deps: {
       syntaxDialect: options.syntaxDialect,
       rangeDialect: jdbcStatementRangeDialect(executionConnection),
     };
-    const statementCount = splitSqlStatementRanges(sql, executionDatabaseType, sqlStatementParameterOptions).length;
+    const ranges = splitSqlStatementRanges(sql, executionDatabaseType, sqlStatementParameterOptions);
+    const statementCount = ranges.length;
+    if (
+      options.openInNewResultTab &&
+      options.manualSelection &&
+      statementCount > 1 &&
+      queryStore.canParallelizeSelection(
+        tab,
+        sql,
+        ranges.map((range) => range.sql),
+      )
+    ) {
+      const target = { connectionId: tab.connectionId, database: tab.database, schema: tab.schema, catalog: tab.catalog };
+      return runParallelSelection(
+        ranges,
+        (range, onPrimaryReadStarted) =>
+          doExecute(range.sql, sourceOffset === undefined ? undefined : sourceOffset + range.from, {
+            ...options,
+            tabId: executionTabId,
+            onPrimaryReadStarted,
+            editorViewportRequestId: onPrimaryReadStarted ? options.editorViewportRequestId : undefined,
+          }),
+        () => resolveExecutionTab(executionTabId) === tab && pendingSqlParameterTargetIntact(executionTabId, target) && queryStore.canStartParallelRead(tab, ranges[1]!.sql),
+      );
+    }
     const redisConsoleSelected = executionDatabaseType === "redis" && tab.uiState?.redisResultViewMode === "console";
     // A single write/DDL statement has no result grid to show while it runs, so
     // it starts on the summary tab where the in-flight status is rendered
@@ -827,6 +853,7 @@ export function useSqlExecution(deps: {
       ...(options.timeoutSecsOverride !== undefined ? { timeoutSecsOverride: options.timeoutSecsOverride } : {}),
       resultOutput: { statementCount },
       onExecutionStarted: (owner) => {
+        options.onPrimaryReadStarted?.();
         if (deps.activeTab.value?.id === executionTabId && (owner.id === executionTabId || tab.activeResultRunId === owner.id)) {
           deps.activeOutputView.value = redisConsoleSelected ? "result" : statementCount > 1 ? settingsStore.editorSettings.multiStatementDefaultView : autoSummaryWhileRunning ? "summary" : "result";
         }

@@ -13054,6 +13054,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "ชื่อแท็บแบบสอบถาม (ชื่อไฟล์ SQL)",
     performanceSection: "ประสิทธิภาพ",
     shortcutExecuteSql: "เรียกใช้ SQL",
+    parallelSelectionHint: "เลือกคิวรีอิสระ 2 ถึง 4 รายการเพื่อเรียกใช้พร้อมกัน ชุดอื่นจะทำงานตามลำดับ",
     shortcutExecuteSqlInNewResultTab: "เรียกใช้ SQL ในแท็บผลลัพธ์ใหม่",
     shortcutFind: "ค้นหา",
     shortcutGotoLine: "ไปยังบรรทัด",

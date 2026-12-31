@@ -11528,6 +11528,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Titre de l’onglet de requête (nom du fichier SQL)",
     performanceSection: "Performances",
     shortcutExecuteSql: "Exécuter le SQL",
+    parallelSelectionHint: "Sélectionnez 2 à 4 requêtes indépendantes pour les exécuter en parallèle. Les autres lots sont exécutés en série.",
     shortcutExecuteSqlInNewResultTab: "Exécuter le SQL dans un nouvel onglet de résultats",
     shortcutFind: "Rechercher",
     shortcutGotoLine: "Aller à la ligne",

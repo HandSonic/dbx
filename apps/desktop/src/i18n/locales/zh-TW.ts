@@ -10097,6 +10097,7 @@ export default withEnglishFallback({
     redisDatabaseDisplayLimitOption: "{count} 個資料庫",
     shortcutExecuteSql: "執行 SQL",
     shortcutExecuteAllSql: "執行全部 SQL",
+    parallelSelectionHint: "選取 2 至 4 條獨立查詢時平行執行，其他情況依序執行。",
     shortcutExecuteSqlInNewResultTab: "在新結果分頁中執行 SQL",
     shortcutFind: "尋找",
     shortcutGotoLine: "跳至行",

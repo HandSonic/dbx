@@ -11208,6 +11208,7 @@ export default withEnglishFallback({
     exportSection: "내보내기",
     performanceSection: "성능",
     shortcutExecuteSql: "SQL 실행",
+    parallelSelectionHint: "독립적인 쿼리 2~4개를 선택하면 병렬로 실행합니다. 나머지는 순차 실행합니다.",
     shortcutExecuteSqlInNewResultTab: "새 결과 탭에서 SQL 실행",
     shortcutFind: "찾기",
     shortcutGotoLine: "줄로 이동",

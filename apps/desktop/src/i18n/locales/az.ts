@@ -9661,6 +9661,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Vərəq başlığı (SQL fayl adı)",
     performanceSection: "Məhsuldarlıq",
     shortcutExecuteSql: "SQL-i icra et",
+    parallelSelectionHint: "2–4 müstəqil sorğunu paralel icra etmək üçün seçin. Digər paketlər ardıcıl icra edilir.",
     shortcutExecuteSqlInNewResultTab: "SQL-i yeni nəticə vərəqində icra et",
     shortcutFind: "Tap",
     shortcutGotoLine: "Sətirə keç",

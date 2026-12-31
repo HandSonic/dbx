@@ -11405,6 +11405,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "Título da aba (arquivo SQL)",
     performanceSection: "Desempenho",
     shortcutExecuteSql: "Executar SQL",
+    parallelSelectionHint: "Selecione de 2 a 4 consultas independentes para execução paralela. Outros lotes são executados em sequência.",
     shortcutExecuteSqlInNewResultTab: "Executar SQL em uma nova aba de resultados",
     shortcutFind: "Localizar",
     shortcutGotoLine: "Ir para a linha",

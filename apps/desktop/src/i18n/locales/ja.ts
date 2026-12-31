@@ -11377,6 +11377,7 @@ export default withEnglishFallback({
     queryResultExportFileNameSourceTabTitle: "クエリタブ名（SQL ファイル名）",
     performanceSection: "パフォーマンス",
     shortcutExecuteSql: "SQLを実行",
+    parallelSelectionHint: "独立したクエリを 2～4 件選択すると並列実行します。それ以外は順次実行します。",
     shortcutExecuteSqlInNewResultTab: "新しい結果タブでSQLを実行",
     shortcutFind: "検索",
     shortcutGotoLine: "指定行へ移動",

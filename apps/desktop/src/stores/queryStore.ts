@@ -7174,6 +7174,18 @@ export const useQueryStore = defineStore("query", () => {
     return !/\bsql_calc_found_rows\b|\b(?:get_lock|release_lock|release_all_locks|last_insert_id|found_rows|row_count|connection_id|ps_current_thread_id|current_role|service_get_\w+_locks|service_release_locks)\s*\(/i.test(text);
   }
 
+  // Limit fan-out from a single editor action. Larger batches or any session-
+  // dependent statement retain the ordinary serial path for the entire selection.
+  function canParallelizeSelection(tab: QueryTab, sql: string, statements: readonly string[]) {
+    if (tab.isExecuting || pendingResultRunPreparations.has(tab) || statements.length < 2 || statements.length > 4) return false;
+    const dialect = effectiveDatabaseTypeForConnection(useConnectionStore().getConfig(tab.connectionId));
+    if (dialect !== "mysql" && dialect !== "oracle") return false;
+    if (ambiguousSessionSql(sql, dialect) || /(^|\n)\s*delimiter\b|\/\*M?!/i.test(sql)) return false;
+    if (classifySqlRisk(sql, { dialect }).risk !== "read") return false;
+    const parsed = splitSqlStatementRanges(sql, dialect);
+    return parsed.length === statements.length && parsed.every(({ sql }, index) => sql === statements[index] && independentRead(tab, sql));
+  }
+
   function canStartParallelRead(tab: QueryTab, sql: string) {
     if (!tab.isExecuting || pendingResultRunPreparations.has(tab) || !independentRead(tab, sql)) return false;
     if (!tab.executionId) return !!tab.parallelResultRuns?.length;
@@ -12323,6 +12335,7 @@ export const useQueryStore = defineStore("query", () => {
     waitForQueryDisplayMetadata,
     captureResultLegacyValuesForExport,
     executeCurrentTab,
+    canParallelizeSelection,
     canStartParallelRead,
     executeCurrentSql,
     executeTabSql,

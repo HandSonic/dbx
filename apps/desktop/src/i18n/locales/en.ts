@@ -12647,6 +12647,7 @@ export default {
     performanceSection: "Performance",
     shortcutExecuteSql: "Execute SQL",
     shortcutExecuteAllSql: "Execute all SQL",
+    parallelSelectionHint: "Select 2 to 4 independent queries to run them in parallel. Other batches run sequentially.",
     shortcutExecuteSqlInNewResultTab: "Execute SQL in new result tab",
     shortcutFind: "Find",
     shortcutGotoLine: "Go to Line",

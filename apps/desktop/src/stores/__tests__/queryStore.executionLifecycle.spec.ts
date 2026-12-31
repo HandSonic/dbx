@@ -1,3 +1,5 @@
+import { runParallelSelection } from "@/lib/sql/parallelSelection";
+import { splitSqlStatementRanges as splitSelectionRanges } from "@/lib/sql/sqlStatementRanges";
 import { resetRowIdLocatorStateForTests } from "@/lib/table/tableRowIdSupport";
 import { useToast } from "@/composables/useToast";
 import { analyzeEditableQueryEditability } from "@/lib/sql/sqlAnalysis";
@@ -409,6 +411,55 @@ describe("query execution ownership", () => {
         expect(tab.result?.hidden_column_indexes).toBeUndefined();
       }
     });
+  });
+
+  it.each(["mysql", "oracle"] as const)("runs a selected batch on independent %s sessions in source order", async (dialect) => {
+    const { store, id, tab } = setupSql(dialect);
+    const sql = "SELECT 1 AS n FROM dual; SELECT 2 AS n FROM dual;";
+    const ranges = splitSelectionRanges(sql, dialect);
+    expect(
+      store.canParallelizeSelection(
+        tab,
+        sql,
+        ranges.map((range) => range.sql),
+      ),
+    ).toBe(true);
+    const result = (n: number) => ({ ...emptyResult(), columns: ["n"], rows: [[n]] });
+    const a = deferred<ReturnType<typeof result>[]>();
+    const b = deferred<ReturnType<typeof result>[]>();
+    vi.mocked(api.executeMulti).mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+    const task = runParallelSelection(
+      ranges,
+      async (range, start) => {
+        const response = await store.executeCurrentSql(range.sql, { tabId: id, manualSelection: true, openInNewResultTab: true, onExecutionStarted: start });
+        return { status: "started", ok: response !== false, tabId: id };
+      },
+      () => store.canStartParallelRead(tab, ranges[1]!.sql),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.executeMulti).toHaveBeenCalledTimes(2);
+    expect(new Set(vi.mocked(api.executeMulti).mock.calls.map((call) => call[5]?.clientSessionId)).size).toBe(2);
+    b.resolve([result(2)]);
+    await vi.advanceTimersByTimeAsync(0);
+    a.resolve([result(1)]);
+    await expect(task).resolves.toMatchObject({ ok: true });
+    expect(tab.resultRuns?.map((run) => run.result?.rows)).toEqual([[[1]], [[2]]]);
+    expect(tab.isExecuting).toBe(false);
+  });
+
+  it("keeps unsafe, stateful and oversized selections serial", () => {
+    const { store, tab } = setupSql();
+    for (const sql of ["SELECT 1; DELETE FROM orders", "SELECT 1; SELECT @session", "SELECT 1; SELECT 2 FOR UPDATE", "SELECT 1; SELECT 2; SELECT 3; SELECT 4; SELECT 5"]) {
+      expect(
+        store.canParallelizeSelection(
+          tab,
+          sql,
+          splitSelectionRanges(sql, "mysql").map((x) => x.sql),
+        ),
+      ).toBe(false);
+    }
+    tab.autoCommit = false;
+    expect(store.canParallelizeSelection(tab, "SELECT 1; SELECT 2", ["SELECT 1", "SELECT 2"])).toBe(false);
   });
 
   async function parallelReads(explicit = false, dialect: "mysql" | "oracle" | "hive" = "mysql") {
