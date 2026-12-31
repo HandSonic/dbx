@@ -103,7 +103,7 @@ import { useToast } from "@/composables/useToast";
 import { hexToRgba } from "@/lib/common/color";
 import { copyToClipboard } from "@/lib/common/clipboard";
 import { redisDatabaseLabel } from "@/lib/redis/redisDatabaseAlias";
-import { parseTabDragPayload, serializeTabDragPayload } from "@/lib/tabs/tabDrag";
+import { parseTabDragPayload, serializeTabDragPayload, tabEdgeDrop } from "@/lib/tabs/tabDrag";
 import {
   createCloseAllTabMenuItem,
   createCloseLeftTabMenuItem,
@@ -2593,6 +2593,29 @@ function handleTabPointerMove(event: PointerEvent) {
   drag.targetGroupId = groupElement?.dataset.groupId ?? null;
   drag.targetTabId = null;
   drag.position = null;
+  // Keep pointer-based targeting across rows, editor groups and windows.
+  const section = groupTabDragSourceEl?.closest<HTMLElement>(".tab-section");
+  if (section && groupTabDragSourceEl && element?.closest(".tab-section") === section && drag.sourceGroupId === drag.targetGroupId) {
+    const vertical = isVerticalLayout.value;
+    const source = groupTabDragSourceEl.getBoundingClientRect();
+    const sameRow = vertical ? event.clientX >= source.left && event.clientX < source.right : event.clientY >= source.top && event.clientY < source.bottom;
+    if (sameRow) {
+      const viewport = section.getBoundingClientRect();
+      const bar = sourceBar?.getBoundingClientRect() ?? viewport;
+      const drop = tabEdgeDrop({
+        vertical,
+        source,
+        clip: { left: Math.max(bar.left, viewport.left), top: Math.max(bar.top, viewport.top), right: Math.min(bar.right, viewport.right), bottom: Math.min(bar.bottom, viewport.bottom) },
+        delta: vertical ? event.clientY - drag.startY : event.clientX - drag.startX,
+        neighbors: Array.from(section.querySelectorAll<HTMLElement>("[data-tab-id]"), (el) => ({ id: el.dataset.tabId!, bounds: el.getBoundingClientRect() })),
+      });
+      if (drop) {
+        drag.targetTabId = drop.tabId;
+        drag.position = drop.position;
+        return;
+      }
+    }
+  }
   if (tabElement && groupElement) {
     drag.targetTabId = tabElement.dataset.tabId ?? null;
     const rect = tabElement.getBoundingClientRect();
