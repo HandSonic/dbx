@@ -1,4 +1,5 @@
 import type { DatabaseType, TreeNode } from "@/types/database";
+import { sqlServerDependencyProvider } from "@/lib/database/sqlServerObjectDependencies";
 import { xuguDependencyProvider } from "@/lib/database/xuguObjectDependencies";
 import { oracleDependencyProvider, dmTriggerDependencyProvider } from "@/lib/database/oracleObjectDependencies";
 import { supportsTypeObjectSource } from "@/lib/database/databaseObjectCapabilities";
@@ -8,7 +9,7 @@ import { supportsTypeObjectSource } from "@/lib/database/databaseObjectCapabilit
  * Keeping this contract small lets providers remain independent of Vue state
  * and makes it possible to test them without constructing a full tree node.
  */
-export type DependencyTreeNode = Pick<TreeNode, "type" | "schema" | "objectName" | "label" | "parentType" | "parentName" | "parentSchema" | "meta">;
+export type DependencyTreeNode = Pick<TreeNode, "type" | "schema" | "tableName" | "linkedServer" | "linkedCatalog" | "linkedSchema" | "objectName" | "label" | "parentType" | "parentName" | "parentSchema" | "meta">;
 
 /**
  * Database-specific dependency inspection contract.
@@ -25,6 +26,7 @@ export interface DatabaseDependencyProvider {
 
 const PROVIDERS: Partial<Record<DatabaseType, DatabaseDependencyProvider>> = {
   xugu: xuguDependencyProvider,
+  sqlserver: sqlServerDependencyProvider,
   oracle: oracleDependencyProvider,
   "oceanbase-oracle": oracleDependencyProvider,
   dameng: dmTriggerDependencyProvider,
