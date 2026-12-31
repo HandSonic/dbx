@@ -61,7 +61,7 @@ function makeResult(overrides: Partial<QueryResult> = {}): QueryResult {
   return { columns: ["id"], rows: [[1]], affected_rows: 0, execution_time_ms: 1, has_more: false, page_has_more: false, ...overrides };
 }
 
-function setupSheets(results: QueryResult[], databaseType: DatabaseType = "sqlserver") {
+function setupSheets(results: QueryResult[], databaseType: DatabaseType = "sqlserver", includeDatabaseName = false) {
   const sheets = ref<DataGridExportSheet[]>(results.map((result, index) => ({ sheetName: `Result ${index + 1}`, result })));
   const activeResult = ref<QueryResult>(results[0]!);
   const fullExportResult = vi.fn(async () => activeResult.value);
@@ -73,7 +73,7 @@ function setupSheets(results: QueryResult[], databaseType: DatabaseType = "sqlse
     databaseType: computed(() => databaseType),
     connectionId: computed(() => "original"),
     database: computed(() => "db"),
-    includeDatabaseName: computed(() => false),
+    includeDatabaseName: computed(() => includeDatabaseName),
     context: computed(() => "results" as const),
     sourceColumns: computed(() => ["id"]),
     columnTypes: computed(() => ["int"]),
@@ -214,6 +214,42 @@ describe("all result SQL export", () => {
     await exportApi.exportAllResultsSql();
 
     expect(mocks.buildInsert.mock.calls.map(([options]) => options.qualifiedTableName)).toEqual([`\`${internalCatalog}\`.\`sales\`.\`orders\``, "`external_ref`.`sales`.`orders`"]);
+    expect(mocks.writeText).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { databaseType: "postgres", includeDatabaseName: true },
+    { databaseType: "sqlserver", includeDatabaseName: false },
+  ] as const)("keeps each $databaseType schema for same-named tables in one database", async ({ databaseType, includeDatabaseName }) => {
+    const schemas = ["sales", "archive"];
+    const { exportApi, sheets } = setupSheets(
+      schemas.map((schema) => makeResult({ sourceStatement: `SELECT id FROM ${schema}.orders` })),
+      databaseType,
+      includeDatabaseName,
+    );
+    sheets.value.forEach((sheet, index) => {
+      sheet.resolveInsertMetadata = async () => ({ tableMeta: { database: "db", schema: schemas[index], tableName: "orders", primaryKeys: ["id"] }, querySourceColumns: ["id"] });
+    });
+
+    await exportApi.exportAllResultsSql();
+
+    expect(mocks.buildInsert.mock.calls.map(([target]) => [target.schema, target.tableName, target.qualifiedTableName])).toEqual([
+      ["sales", "orders", undefined],
+      ["archive", "orders", undefined],
+    ]);
+    expect(mocks.writeText).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("honors includeDatabaseName=%s without leaking a schema to an unmapped sheet", async (includeDatabaseName) => {
+    const { exportApi, sheets } = setupSheets([makeResult({ sourceStatement: "SELECT id FROM public.orders" }), makeResult()], "postgres", includeDatabaseName);
+    sheets.value[0]!.resolveInsertMetadata = async () => ({ tableMeta: { schema: "public", tableName: "orders", primaryKeys: ["id"] }, querySourceColumns: ["id"] });
+
+    await exportApi.exportAllResultsSql();
+
+    expect(mocks.buildInsert.mock.calls.map(([target]) => [target.schema, target.tableName])).toEqual([
+      [includeDatabaseName ? "public" : undefined, "orders"],
+      [undefined, "query_result_2"],
+    ]);
     expect(mocks.writeText).toHaveBeenCalledOnce();
   });
 

@@ -2790,8 +2790,11 @@ export function useDataGridExport(options: UseDataGridExportOptions) {
     }
     const meta = tableMeta.value;
     if (!meta?.tableName) return undefined;
-    const schema = meta.schema && !dropsSchemaQualifier(databaseType.value, options.includeDatabaseName?.value, meta.catalog) ? meta.schema : undefined;
-    return { schema, tableName: meta.tableName };
+    return { schema: sqlInsertTargetSchema(meta), tableName: meta.tableName };
+  }
+
+  function sqlInsertTargetSchema(meta: DataGridTableMeta | undefined): string | undefined {
+    return meta?.schema && !dropsSchemaQualifier(databaseType.value, options.includeDatabaseName?.value, meta.catalog) ? meta.schema : undefined;
   }
 
   function sqlInsertTargetName(target: SqlExportOptions["insertTarget"]): string {
