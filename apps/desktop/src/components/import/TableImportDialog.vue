@@ -248,7 +248,7 @@ const sourceFormatCards = computed<SourceFormatCard[]>(() => [...availableFormat
 const importFileExtensions = computed(() => ["csv", "tsv", "txt", "json", "xlsx", "xlsm", "xls", "sql", ...(supportsDuckDbParquetImport.value ? ["parquet"] : []), ...(supportsNavicatBackupImport.value ? [NAVICAT_BACKUP_FORMAT] : [])]);
 // Mirrors the conflict SQL dispatch in transfer.rs. Other dialects must keep
 // ordinary INSERT/error behavior instead of approximating an upsert.
-const IMPORT_CONFLICT_DATABASE_TYPES = new Set<DatabaseType>(["postgres", "kingbase", "opengauss", "sqlite", "cloudflare-d1", "duckdb", "mysql", "doris", "starrocks"]);
+const IMPORT_CONFLICT_DATABASE_TYPES = new Set<DatabaseType>(["postgres", "kingbase", "opengauss", "sqlite", "cloudflare-d1", "duckdb", "mysql", "doris", "starrocks", "oracle"]);
 const supportsImportConflictPolicy = computed(() => structureDatabaseType.value !== undefined && IMPORT_CONFLICT_DATABASE_TYPES.has(structureDatabaseType.value));
 function defaultInitialSchema() {
   if (props.prefillSchema !== undefined) return props.prefillSchema;
@@ -316,10 +316,11 @@ const updateExistingDisabledReason = computed(() => {
 const canSelectUpdateExisting = computed(() => updateExistingDisabledReason.value === "");
 const updateExistingMappingError = computed(() => {
   if (targetMode.value !== "existing" || conflictPolicy.value !== "updateExisting") return "";
-  const mappedTargets = mappedColumns.value.map((mapping) => mapping.targetColumn.toLowerCase());
-  const missingKeys = primaryKeyColumns.value.filter((column) => !mappedTargets.includes(column.name.toLowerCase()));
+  const keyName = (name: string) => (structureDatabaseType.value === "oracle" ? name : name.toLowerCase());
+  const mappedTargets = mappedColumns.value.map((mapping) => keyName(mapping.targetColumn));
+  const missingKeys = primaryKeyColumns.value.filter((column) => !mappedTargets.includes(keyName(column.name)));
   if (missingKeys.length > 0) return t("tableImport.updateExistingRequiresMappedPrimaryKey", { columns: missingKeys.map((column) => column.name).join(", ") });
-  const primaryKeyNames = primaryKeyColumns.value.map((column) => column.name.toLowerCase());
+  const primaryKeyNames = primaryKeyColumns.value.map((column) => keyName(column.name));
   if (!mappedTargets.some((column) => !primaryKeyNames.includes(column))) return t("tableImport.updateExistingRequiresMappedValue");
   return "";
 });
@@ -372,7 +373,7 @@ const importWritePreviewRequest = computed<api.TableImportSqlPreviewRequest | un
   const connection = selectedConnection.value;
   const currentPreview = preview.value;
   if (wizardStep.value !== "review" || targetMode.value !== "existing" || !canImport.value || !currentPreview || !connection) return;
-  if (connection.db_type !== "mysql" && connection.db_type !== "postgres" && connection.db_type !== "sqlite") return;
+  if (connection.db_type !== "mysql" && connection.db_type !== "postgres" && connection.db_type !== "sqlite" && connection.db_type !== "oracle") return;
   return {
     connectionId: connection.id,
     database: props.prefillDatabase || "",
@@ -2603,11 +2604,11 @@ watch(rawProgressPercent, (percent) => {
             </div>
           </div>
 
-          <div v-if="supportsImportConflictPolicy" class="space-y-1.5 rounded-md border p-3">
+          <div v-if="supportsImportConflictPolicy && (structureDatabaseType !== 'oracle' || targetMode === 'existing')" class="space-y-1.5 rounded-md border p-3">
             <Label for="table-import-conflict-policy" class="text-xs">{{ t("tableImport.conflictPolicy") }}</Label>
             <select id="table-import-conflict-policy" v-model="conflictPolicy" data-testid="table-import-conflict-policy" class="flex h-8 w-full rounded-md border border-input bg-background text-foreground px-2 text-xs [color-scheme:light] dark:[color-scheme:dark]">
               <option value="error" class="bg-popover text-popover-foreground">{{ t("tableImport.conflictError") }}</option>
-              <option value="skip" class="bg-popover text-popover-foreground">{{ t("tableImport.skipDuplicateRows") }}</option>
+              <option v-if="structureDatabaseType !== 'oracle'" value="skip" class="bg-popover text-popover-foreground">{{ t("tableImport.skipDuplicateRows") }}</option>
               <option v-if="targetMode === 'existing'" value="updateExisting" :disabled="!canSelectUpdateExisting" class="bg-popover text-popover-foreground">
                 {{ t("tableImport.updateExistingRows") }}
               </option>

@@ -91,6 +91,20 @@ afterEach(() => {
 });
 
 describe("TableImportDialog", () => {
+  it("offers Oracle MERGE only for existing targets and requires a mapped value", async () => {
+    backend.getConfig.mockReturnValue({ id: "db", name: "Local", db_type: "oracle" });
+    await openWithCsv("customers");
+    const selector = () => dialog()?.querySelector<HTMLSelectElement>('[data-testid="table-import-conflict-policy"]');
+    await vi.waitFor(() => expect(selector()?.querySelector<HTMLOptionElement>('[value="updateExisting"]')?.disabled).toBe(false));
+    expect(selector()?.querySelector('[value="skip"]')).toBeNull();
+    expect(selector()?.value).toBe("error");
+    selector()!.value = "updateExisting";
+    selector()!.dispatchEvent(new Event("change", { bubbles: true }));
+    await click("Next");
+    await vi.waitFor(() => expect(buttons("Next")[0]?.disabled).toBe(true));
+    expect(backend.importTableFile).not.toHaveBeenCalled();
+  });
+
   it("downloads the terminal failure report without copying source rows or retrying the import", async () => {
     const failure = { table: "订单", row: 7, error: 'invalid "value"\nsecond line', sourceValue: "private" };
     backend.importTableFile.mockImplementation(async ({ importId }: TableImportRequest) => ({ importId, rowsImported: 3, totalRows: 1005, elapsedMs: 10, rowsFailed: 1002, failures: [failure], failuresTruncated: true }));

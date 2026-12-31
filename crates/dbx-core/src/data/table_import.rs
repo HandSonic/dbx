@@ -40,6 +40,7 @@ use crate::transfer::{
 };
 
 mod delimited_reader;
+mod oracle_merge;
 use delimited_reader::DelimitedReader;
 
 pub const DEFAULT_PREVIEW_LIMIT: usize = 50;
@@ -519,7 +520,7 @@ fn validate_update_existing_target(
     if create_table {
         return Err("Update-existing import requires an existing target table".to_string());
     }
-    if !supports_primary_key_upsert(db_type) {
+    if *db_type != DatabaseType::Oracle && !supports_primary_key_upsert(db_type) {
         return Err(format!("Update-existing import conflict policy is not supported for {}", db_type.as_str()));
     }
     Ok(())
@@ -544,12 +545,17 @@ fn update_existing_primary_key_columns(
         return Err("Update-existing import requires target primary-key metadata".to_string());
     }
 
+    let same_name = |left: &str, right: &str| {
+        if *db_type == DatabaseType::Oracle {
+            left == right
+        } else {
+            left.eq_ignore_ascii_case(right)
+        }
+    };
     let mut mapped_primary_keys = Vec::with_capacity(primary_key_columns.len());
     let mut missing_primary_keys = Vec::new();
     for primary_key in primary_key_columns {
-        if let Some(mapping) =
-            mappings.iter().find(|mapping| mapping.target_column.eq_ignore_ascii_case(&primary_key.name))
-        {
+        if let Some(mapping) = mappings.iter().find(|mapping| same_name(&mapping.target_column, &primary_key.name)) {
             mapped_primary_keys.push(mapping.target_column.clone());
         } else {
             missing_primary_keys.push(primary_key.name.clone());
@@ -562,9 +568,9 @@ fn update_existing_primary_key_columns(
         ));
     }
 
-    let has_mapped_non_primary_key = mappings.iter().any(|mapping| {
-        !mapped_primary_keys.iter().any(|primary_key| primary_key.eq_ignore_ascii_case(&mapping.target_column))
-    });
+    let has_mapped_non_primary_key = mappings
+        .iter()
+        .any(|mapping| !mapped_primary_keys.iter().any(|primary_key| same_name(primary_key, &mapping.target_column)));
     if !has_mapped_non_primary_key {
         return Err("Update-existing import requires at least one mapped non-primary-key column".to_string());
     }
@@ -5727,7 +5733,7 @@ pub async fn preview_table_import_write_sql(
     request: &TableImportSqlPreviewRequest,
 ) -> Result<TableImportSqlPreview, String> {
     let db_type = crate::transfer::get_db_type(state, &request.connection_id).await?;
-    if !matches!(db_type, DatabaseType::Mysql | DatabaseType::Postgres | DatabaseType::Sqlite) {
+    if !matches!(db_type, DatabaseType::Mysql | DatabaseType::Postgres | DatabaseType::Sqlite | DatabaseType::Oracle) {
         return Err("This target does not support an import SQL preview.".into());
     }
     if request.table.trim().is_empty() {
@@ -5896,6 +5902,20 @@ fn build_import_insert_batches_with_plan_and_identifier_quote(
     if rows.is_empty() {
         return Ok(Vec::new());
     }
+    if *db_type == DatabaseType::Oracle && conflict_policy == TableImportConflictPolicy::UpdateExisting {
+        let select_rows =
+            import_render_rows(rows, plan, db_type, kingbase_oracle_mode, date_time_format, start_row_offset, true);
+        let quote_columns =
+            |names: &[String]| names.iter().map(|name| quote_identifier(name, db_type)).collect::<Vec<_>>();
+        let sql = oracle_merge::oracle_merge_sql(
+            &qualified_table(table, schema, db_type, None),
+            &quote_columns(&plan.target_columns),
+            &quote_columns(primary_key_columns),
+            select_rows,
+            hard_sql_bytes,
+        )?;
+        return Ok(sql.into_iter().map(|sql| ImportSqlBatch { sql, row_count: 1 }).collect());
+    }
     let value_rows =
         import_value_rows_sql(rows, plan, db_type, kingbase_oracle_mode, date_time_format, start_row_offset);
     let limits = SqlBatchLimits::for_database(db_type, rows.len()).with_hard_sql_bytes(hard_sql_bytes);
@@ -5938,11 +5958,23 @@ fn import_value_rows_sql(
     date_time_format: Option<&str>,
     start_row_offset: usize,
 ) -> Vec<String> {
+    import_render_rows(rows, plan, db_type, kingbase_oracle_mode, date_time_format, start_row_offset, false)
+}
+
+fn import_render_rows(
+    rows: &[Vec<serde_json::Value>],
+    plan: &CompiledImportPlan,
+    db_type: &DatabaseType,
+    kingbase_oracle_mode: bool,
+    date_time_format: Option<&str>,
+    start_row_offset: usize,
+    oracle_merge: bool,
+) -> Vec<String> {
     let mut value_rows = Vec::with_capacity(rows.len());
     for (row_idx, row) in rows.iter().enumerate() {
         let row_sequence = (start_row_offset + row_idx + 1) as u64;
         let mut values = String::with_capacity(plan.column_sources.len().saturating_mul(16).saturating_add(2));
-        values.push('(');
+        values.push_str(if oracle_merge { "SELECT " } else { "(" });
         for (target_index, source) in plan.column_sources.iter().enumerate() {
             if target_index > 0 {
                 values.push_str(", ");
@@ -5953,24 +5985,28 @@ fn import_value_rows_sql(
                     let source_value = row.get(*source_index).unwrap_or(&serde_json::Value::Null);
                     if sql_import_is_current_timestamp_value(source_value) {
                         values.push_str(sql_import_current_timestamp_sql(db_type));
-                        continue;
                     }
                     // 只有 SQL 解析器创建的标记可还原为字面量；JSON 对象保持原样。
                     // 各目标通用的写法：StarRocks 不认识 `0x..`。
-                    if let Some(hex) = plan.sql_hex_literals.then_some(source_value).and_then(sql_import_hex_literal) {
-                        values.push_str("X'");
+                    else if let Some(hex) =
+                        plan.sql_hex_literals.then_some(source_value).and_then(sql_import_hex_literal)
+                    {
+                        values.push_str(if oracle_merge { "HEXTORAW('" } else { "X'" });
                         values.push_str(hex);
                         values.push('\'');
-                        continue;
+                        if oracle_merge {
+                            values.push(')');
+                        }
+                    } else {
+                        let normalized = normalize_import_value_cow(
+                            source_value,
+                            data_type,
+                            db_type,
+                            kingbase_oracle_mode,
+                            date_time_format,
+                        );
+                        values.push_str(&escape_value_typed(normalized.as_ref(), db_type, data_type));
                     }
-                    let normalized = normalize_import_value_cow(
-                        source_value,
-                        data_type,
-                        db_type,
-                        kingbase_oracle_mode,
-                        date_time_format,
-                    );
-                    values.push_str(&escape_value_typed(normalized.as_ref(), db_type, data_type));
                 }
                 ImportColumnSource::Generator(generator) => match generator {
                     TableImportGenerator::Uuid => {
@@ -6007,8 +6043,11 @@ fn import_value_rows_sql(
                     }
                 },
             }
+            if oracle_merge {
+                values.push_str(&format!(" AS c{target_index}"));
+            }
         }
-        values.push(')');
+        values.push_str(if oracle_merge { " FROM dual" } else { ")" });
         value_rows.push(values);
     }
     value_rows
@@ -10818,10 +10857,22 @@ mod tests {
         .unwrap_err();
         assert!(mysql_without_pk.contains("primary-key metadata"));
 
+        assert!(validate_update_existing_target(
+            TableImportConflictPolicy::UpdateExisting,
+            &DatabaseType::Oracle,
+            false
+        )
+        .is_ok());
+        assert!(validate_update_existing_target(
+            TableImportConflictPolicy::UpdateExisting,
+            &DatabaseType::Oracle,
+            true
+        )
+        .is_err());
         let unsupported =
-            validate_update_existing_target(TableImportConflictPolicy::UpdateExisting, &DatabaseType::Oracle, false)
+            validate_update_existing_target(TableImportConflictPolicy::UpdateExisting, &DatabaseType::Iris, false)
                 .unwrap_err();
-        assert!(unsupported.contains("not supported for oracle"));
+        assert!(unsupported.contains("not supported for iris"));
     }
 
     #[test]
@@ -16882,6 +16933,28 @@ second</t></si>
             serde_json::json!("Ada"),
             serde_json::json!("active"),
         ]];
+
+        let oracle = build_import_insert_batches_with_plan(
+            &[rows[0].clone(), rows[0].clone()],
+            &plan,
+            "users",
+            "APP",
+            &DatabaseType::Oracle,
+            false,
+            TableImportConflictPolicy::UpdateExisting,
+            &["tenant_id".to_string(), "id".to_string()],
+            None,
+            None,
+            0,
+        )
+        .unwrap();
+        assert_eq!(oracle.len(), 2);
+        assert!(oracle[0].sql.contains(
+            r#"MERGE INTO "APP"."users" t USING (SELECT 7 AS c0, 42 AS c1, 'Ada' AS c2, 'active' AS c3 FROM dual)"#
+        ));
+        assert!(oracle[0].sql.contains(r#"ON (t."tenant_id" = s.c0 AND t."id" = s.c1)"#));
+        assert!(oracle[0].sql.contains(r#"UPDATE SET t."name" = s.c2, t."status" = s.c3"#));
+        assert_eq!(oracle[0].row_count, 1);
 
         let postgres = build_import_insert_batches_with_plan(
             &rows,
